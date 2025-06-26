@@ -1,0 +1,22 @@
+.hero img {
+    max-height: 80px;
+  }
+  .features .shadow {
+    transition: transform 0.3s ease;
+  }
+  .features .shadow:hover {
+    transform: translateY(-5px);
+  }
+
+.device-selector-dropdown:focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 2px #6366f120;
+}
+
+.device-selector-dropdown {
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+  padding-left: 1.5rem;
+  background-blend-mode: lighten;
+}
+  
