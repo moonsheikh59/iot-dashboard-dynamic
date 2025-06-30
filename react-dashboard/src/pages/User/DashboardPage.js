@@ -18,10 +18,60 @@ import L from "leaflet";
 
 // Helper to get AQI color
 const getAQIColor = (aqi) => {
-  if (aqi > 200) return "#d7263d";
-  if (aqi > 150) return "#ff8800";
-  if (aqi > 100) return "#ffe156";
-  return "#31c48d";
+  if (aqi > 300) return "#7e0023";       // Hazardous
+  if (aqi > 200) return "#660099";       // Very Unhealthy
+  if (aqi > 150) return "#cc0033";       // Unhealthy
+  if (aqi > 100) return "#ff9933";       // Unhealthy for SG
+  if (aqi > 50) return "#ffde33";        // Moderate
+  return "#009966";                      // Good
+};
+
+const getAQILabel = (aqi) => {
+  if (aqi > 300) return "Hazardous";
+  if (aqi > 200) return "Very Unhealthy";
+  if (aqi > 150) return "Unhealthy";
+  if (aqi > 100) return "Unhealthy for SG";
+  if (aqi > 50) return "Moderate";
+  return "Good";
+};
+
+// Gauge Component (uses your requested style)
+const AQIGauge = ({ value }) => {
+  const strokeColor = getAQIColor(value);
+  const percent = (value / 500) * 180;
+  const radius = 46;
+  const circumference = Math.PI * radius;
+  const offset = circumference - (percent / 180) * circumference;
+  return (
+    <div className="text-center" style={{ minHeight: 100 }}>
+      <svg width="120" height="80">
+        <circle
+          cx="60"
+          cy="60"
+          r={radius}
+          stroke="#eee"
+          strokeWidth="14"
+          fill="none"
+          strokeDasharray={`${circumference}`}
+          strokeDashoffset="0"
+        />
+        <circle
+          cx="60"
+          cy="60"
+          r={radius}
+          stroke={strokeColor}
+          strokeWidth="14"
+          fill="none"
+          strokeDasharray={`${circumference}`}
+          strokeDashoffset={offset}
+          transform="rotate(-90 60 60)"
+        />
+        <text x="60" y="60" textAnchor="middle" dy="8" fontSize="22" fontWeight="bold" fill={strokeColor}>
+          {isNaN(value) ? '--' : Math.round(value)}
+        </text>
+      </svg>
+    </div>
+  );
 };
 
 // Custom DivIcon with AQI label
@@ -49,8 +99,8 @@ const createAQIIcon = (aqi) =>
       </div>
       <img src="https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png" style="width:25px;height:41px" />
     </div>`,
-    iconSize: [30, 54], // height is label + marker
-    iconAnchor: [15, 54], // bottom center of icon
+    iconSize: [30, 54],
+    iconAnchor: [15, 54],
     popupAnchor: [0, -50]
   });
 
@@ -164,8 +214,9 @@ const MiniMap = ({ location, aqi, onClick }) => (
 const DashboardPage = () => {
   const navigate = useNavigate();
 
-  // Find the location with the highest AQI
-  const highestAQILocation = locations.reduce((max, loc) => (loc.aqi > max.aqi ? loc : max), locations[0]);
+  // Calculate average AQI for Quetta
+  const averageAQI =
+    locations.reduce((sum, loc) => sum + loc.aqi, 0) / locations.length;
 
   const handleMapMarkerClick = () => {
     navigate("/device-graph/aqi");
@@ -200,34 +251,31 @@ const DashboardPage = () => {
           </Col>
 
           <Col lg={5} xs={12}>
-            <Card className="shadow-lg border-0 text-center h-100"
+            <Card
+              className="shadow-lg border-0 text-center h-100"
               style={{
-                background: `linear-gradient(120deg, ${getAQIColor(highestAQILocation.aqi)}44 60%, #fff)`,
+                background: `linear-gradient(120deg, ${getAQIColor(averageAQI)}44 60%, #fff)`,
                 minHeight: 420,
                 display: "flex",
                 justifyContent: "center",
-                alignItems: "center"
-              }}>
+                alignItems: "center",
+              }}
+            >
               <Card.Body>
-                <h5 style={{ fontWeight: 600 }}>Location With Highest AQI</h5>
-                <div style={{ fontSize: 32, fontWeight: 800, color: getAQIColor(highestAQILocation.aqi) }}>
-                  {highestAQILocation.name}
-                </div>
-                <div style={{
-                  fontSize: 60,
-                  fontWeight: 900,
-                  color: getAQIColor(highestAQILocation.aqi),
-                  margin: "20px 0"
-                }}>
-                  {highestAQILocation.aqi}
-                </div>
-                <div style={{
-                  fontSize: 20,
-                  color: "#6c757d",
-                  marginBottom: 6,
-                  fontWeight: 500,
-                }}>
-                  AQI Index
+                <h5 style={{ fontWeight: 600 }}>Quetta AQI</h5>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <AQIGauge value={averageAQI} />
+                  <div
+                    style={{
+                      fontSize: 24,
+                      color: getAQIColor(averageAQI),
+                      fontWeight: 700,
+                      marginTop: 0,
+                      marginBottom: 8,
+                    }}
+                  >
+                    {getAQILabel(averageAQI)}
+                  </div>
                 </div>
               </Card.Body>
             </Card>
