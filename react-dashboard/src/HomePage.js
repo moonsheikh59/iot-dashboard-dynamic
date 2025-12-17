@@ -13,7 +13,7 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 import AdminRoute from "./components/Admin/AdminRoute";
 
 // User Pages
-import DashboardPage from "./pages/User/DashboardPage";
+import UserMainDashboard from "./pages/User/UserMainDashboard";
 import UpdateDevicePage from "./pages/User/UpdateDevicePage";
 import DevicesPage from "./pages/User/DevicesPage";
 import UsersPage from "./pages/Admin/UsersPage";
@@ -22,9 +22,13 @@ import ShowSensorsData from "./pages/User/ShowSensorsData";
 import ControlLedPage from "./pages/ControlLedPage";
 import DeviceGraphPage from "./pages/graphs/DeviceGraphPage";
 import Aqi from "./pages/AQI/AirQuality";
+import Node_dashboard from "./pages/Dynamic/Node_dashboard";
+import Add_Node from "./pages/Dynamic/Add_Node";
+import HowToConnect from "./pages/User/HowToConnect";
 
 // Admin 
 import AdminHome from './pages/Admin/AdminHome';
+import WaterQuality from "./pages/WaterQuality/WaterQuality";
 
 const Redirector = () => {
   const navigate = useNavigate();
@@ -33,7 +37,6 @@ const Redirector = () => {
   useEffect(() => {
     const token = localStorage.getItem("token");
     const user = localStorage.getItem("user");
-    // Only redirect if on root path and not already redirected in this session
     if (
       location.pathname === "/" &&
       token &&
@@ -48,7 +51,6 @@ const Redirector = () => {
         navigate("/dashboard", { replace: true });
       }
     }
-    // If not logged in, or already redirected, stay on Home
   }, [navigate, location]);
 
   return null;
@@ -60,71 +62,172 @@ const HomePage = () => {
   const [sidebarColor, setSidebarColor] = useState("#343a40");
   const [sidebarTextColor, setSidebarTextColor] = useState("#ffffff");
   const [showSettings, setShowSettings] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 992);
+
+  // Handle window resize
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 992);
+      if (window.innerWidth >= 992) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Prevent body scroll when mobile menu is open
+  useEffect(() => {
+    if (isMobileMenuOpen && isMobile) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+
+    return () => {
+      document.body.style.overflow = 'unset';
+    };
+  }, [isMobileMenuOpen, isMobile]);
 
   const noSidebarPaths = ["/", "/register", "/login"];
-const isNoSidebar = noSidebarPaths.includes(location.pathname);
+  const isNoSidebar = noSidebarPaths.includes(location.pathname);
+  const isAuthenticated = localStorage.getItem("token");
+  const showSidebar = isAuthenticated && !isNoSidebar;
 
-return (
-  <div
-    className="d-flex"
-    style={{
-      height: "100vh",
-      marginLeft: !isNoSidebar ? "250px" : "0",
-      backgroundColor: bgColor,
-    }}
-  >
-    {!isNoSidebar && (
-      <Sidebar
-        sidebarColor={sidebarColor}
-        sidebarTextColor={sidebarTextColor}
-      />
-    )}
-      <div className="flex-grow-1">
-        <Navbar openSettings={() => setShowSettings(true)} />
-        <div className="container mt-4" style={{ paddingTop: "40px" }}>
-          <Routes>
-            {/* Public Routes */}
-            <Route path="/" element={<Home />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            
-            {/* Protected User Routes */}
-            <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/devices" element={<DevicesPage />} />
-              <Route path="/users" element={<UsersPage />} />
-              <Route path="/devices/show" element={<ShowDevicesPage />} />
-              <Route path="/ShowSensorsData" element={<ShowSensorsData />} />
-              <Route path="/sensor-data/:deviceId" element={<ShowSensorsData />} />
-              <Route path="/control-led/:deviceId" element={<ControlLedPage />} />
-              <Route path="/device-graph/:deviceId" element={<DeviceGraphPage />} />
-              <Route path="/update-device/:id" element={<UpdateDevicePage />} />
-              <Route path="/device-graph/aqi" element={<Aqi />} />
-            </Route>
+  // Calculate margin based on screen size and sidebar state
+  const getMarginLeft = () => {
+    if (!showSidebar) return "0";
+    if (isMobile) return "0";
+    return "250px";
+  };
 
-            {/* Admin Routes */}
-            <Route element={<AdminRoute />}>
-              <Route path="/admin/dashboard" element={<AdminHome />} />
-              <Route path="/admin/users" element={<UsersPage />} />
-            </Route>
-          </Routes>
+  return (
+    <>
+      {/* Add responsive CSS */}
+      <style>{`
+        .container {
+          padding-left: 15px;
+          padding-right: 15px;
+        }
+        
+        @media (max-width: 767.98px) {
+          .container {
+            padding-left: 10px;
+            padding-right: 10px;
+          }
+        }
+
+        /* Custom scrollbar for sidebar */
+        .sidebar-container::-webkit-scrollbar {
+          width: 6px;
+        }
+
+        .sidebar-container::-webkit-scrollbar-track {
+          background: rgba(255, 255, 255, 0.1);
+          border-radius: 3px;
+        }
+
+        .sidebar-container::-webkit-scrollbar-thumb {
+          background: rgba(255, 255, 255, 0.3);
+          border-radius: 3px;
+        }
+
+        .sidebar-container::-webkit-scrollbar-thumb:hover {
+          background: rgba(255, 255, 255, 0.5);
+        }
+
+        /* Smooth transitions */
+        .main-content {
+          transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+      `}</style>
+
+      <div className="d-flex" style={{ minHeight: "100vh" }}>
+        {/* Sidebar */}
+        {showSidebar && (
+          <Sidebar
+            sidebarColor={sidebarColor}
+            sidebarTextColor={sidebarTextColor}
+            isMobileMenuOpen={isMobileMenuOpen}
+            setIsMobileMenuOpen={setIsMobileMenuOpen}
+          />
+        )}
+
+        {/* Main Content */}
+        <div 
+          className="flex-grow-1 main-content"
+          style={{
+            marginLeft: getMarginLeft(),
+            backgroundColor: bgColor,
+            minHeight: "100vh",
+          }}
+        >
+          {/* Navbar */}
+          <Navbar 
+            openSettings={() => setShowSettings(true)}
+            isMobileMenuOpen={isMobileMenuOpen}
+            setIsMobileMenuOpen={setIsMobileMenuOpen}
+          />
+
+          {/* Page Content */}
+          <div 
+            className="container"
+            style={{ 
+              paddingTop: showSidebar ? "80px" : "80px",
+              maxWidth: "100%",
+            }}
+          >
+            <Routes>
+              {/* Public Routes */}
+              <Route path="/" element={<Home />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+               <Route path="/device-graph/aqi" element={<Aqi />} />
+              {/* Protected User Routes */}
+              <Route element={<ProtectedRoute />}>
+                <Route path="/dashboard" element={<UserMainDashboard />} />
+                <Route path="/devices" element={<DevicesPage />} />
+                <Route path="/users" element={<UsersPage />} />
+                <Route path="/devices/show" element={<ShowDevicesPage />} />
+                <Route path="/ShowSensorsData" element={<ShowSensorsData />} />
+                <Route path="/sensor-data/:deviceId" element={<ShowSensorsData />} />
+                <Route path="/control-led/:deviceId" element={<ControlLedPage />} />
+                <Route path="/device-graph/:deviceId" element={<DeviceGraphPage />} />
+                <Route path="/update-device/:id" element={<UpdateDevicePage />} />
+                <Route path="/device-graph/aqi" element={<Aqi />} />
+                <Route path="/how-to-connect" element={<HowToConnect />} />
+                <Route path="/water-quality-kit" element={<WaterQuality />} />
+                <Route path="/node-dashboard" element={<Node_dashboard />} />
+                <Route path="/add-node" element={<Add_Node />} />
+              </Route>
+
+              {/* Admin Routes */}
+              <Route element={<AdminRoute />}>
+                <Route path="/admin/dashboard" element={<AdminHome />} />
+                <Route path="/admin/users" element={<UsersPage />} />
+              </Route>
+            </Routes>
+          </div>
         </div>
-      </div>
 
-      {/* Settings Modal */}
-      {showSettings && (
-        <Settings
-          bgColor={bgColor}
-          setBgColor={setBgColor}
-          sidebarColor={sidebarColor}
-          setSidebarColor={setSidebarColor}
-          sidebarTextColor={sidebarTextColor}
-          setSidebarTextColor={setSidebarTextColor}
-          setShowSettings={setShowSettings}
-        />
-      )}
-      <Redirector />
-    </div>
+        {/* Settings Modal */}
+        {showSettings && (
+          <Settings
+            bgColor={bgColor}
+            setBgColor={setBgColor}
+            sidebarColor={sidebarColor}
+            setSidebarColor={setSidebarColor}
+            sidebarTextColor={sidebarTextColor}
+            setSidebarTextColor={setSidebarTextColor}
+            setShowSettings={setShowSettings}
+          />
+        )}
+        
+        <Redirector />
+      </div>
+    </>
   );
 };
 

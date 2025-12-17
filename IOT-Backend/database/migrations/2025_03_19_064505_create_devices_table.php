@@ -15,6 +15,9 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained()->onDelete('cascade'); // Foreign key referencing users table
             $table->string('device_name'); // Device name
+            $table->string('device_type')->nullable(); ; // Device type
+            $table->string('location')->nullable(); // Device location
+            $table->string('mode_of_communication'); // Unique serial number
             $table->string('auth_key')->unique(); // Unique authentication key
             $table->string('mqtt_topics'); // MQTT topics
             $table->enum('status', ['active', 'inactive'])->default('inactive'); // Device status

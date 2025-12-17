@@ -8,58 +8,88 @@ use App\Models\Device;
 use App\Models\SensorData;
 use Illuminate\Support\Str;
 use Illuminate\Container\Attributes\Auth;
-
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 class DeviceController extends Controller
 {
-    public function store(Request $request)
+       public function store(Request $request)
     {
+        // --- EXPLICIT AUTHENTICATION CHECK (As requested) ---
         $user = auth()->user();
         if (!$user) {
-            Log::info("Unauthorized request. No user found.");
+            // Note: This code will likely never be reached because of the 'auth:sanctum' middleware.
+            Log::info("Unauthorized attempt to create a device.");
             return response()->json(['error' => 'Unauthorized'], 401);
         }
+        // --- END OF CHECK ---
 
-        Log::info("User Authenticated: " . json_encode($user));
-
-        // Validation
-        $request->validate([
-            'device_name' => 'required|string',
-            'status' => 'required|string',
-            'device_type' => 'required|string', // ✅ Validate device_type
+        // --- 1. VALIDATION ---
+        $validator = Validator::make($request->all(), [
+            'device.name' => 'required|string|max:255',
+            'device.location' => 'required|string|max:255',
+            'device.communicationMode' => 'required|string',
+            'device.mqttTopic' => 'nullable|string',
+            'device.authKey' => 'required|string|unique:devices,auth_key',
+            'device.status' => 'required|in:Active,Inactive',
+            'sensors' => 'required|array|min:1',
+            'sensors.*.name' => 'required|string|max:255',
+            'sensors.*.unit' => 'nullable|string',
+            'sensors.*.dataType' => 'required|in:Number,String,Boolean',
+            'sensors.*.min' => 'nullable|numeric',
+            'sensors.*.max' => 'nullable|numeric',
         ]);
 
-        $authKey = Str::uuid()->toString();
+        if ($validator->fails()) {
+            return response()->json($validator->errors(), 422);
+        }
 
-        // Create Device
-        $device = Device::create([
-            'device_name' => $request->device_name,
-            'mqtt_topics' => $request->mqtt_topics ?? null, // default to null if not provided
-            'auth_key' => $authKey,
-            'status' => $request->status,
-            'device_type' => $request->device_type, // ✅ Add device_type
-            'user_id' => $user->id,
-        ]);
+        $validatedData = $validator->validated();
 
-        Log::info("Incoming Request:", $request->all());
+        // --- 2. DATABASE TRANSACTION ---
+        try {
+            $device = DB::transaction(function () use ($validatedData, $user) {
+                // --- 3. CREATE THE DEVICE ---
+                $newDevice = Device::create([
+                    'user_id' => $user->id, // Use the $user variable we defined above
+                    'device_name' => $validatedData['device']['name'],
+                    'location' => $validatedData['device']['location'],
+                    'mode_of_communication' => $validatedData['device']['communicationMode'],
+                    'mqtt_topics' => $validatedData['device']['mqttTopic'] ?? null,
+                    'auth_key' => $validatedData['device']['authKey'],
+                    'status' => strtolower($validatedData['device']['status']),
+                ]);
 
-        return response()->json([
-            'message' => 'Device added successfully!',
-            'auth_key' => $device->auth_key,
-            'user_id' => $user->id,
-            'mqtt_topics' => $device->mqtt_topics,
-            'device_type' => $device->device_type, // Optional: return device_type in response
-        ], 201);
+                // --- 4. CREATE THE SENSORS ---
+                foreach ($validatedData['sensors'] as $sensorData) {
+                    $newDevice->sensors()->create([
+                        'name' => $sensorData['name'],
+                        'unit' => $sensorData['unit'] ?? null,
+                        'data_type' => strtolower($sensorData['dataType']) === 'number' ? 'float' : strtolower($sensorData['dataType']),
+                        'min_value' => $sensorData['min'] ?? null,
+                        'max_value' => $sensorData['max'] ?? null,
+                    ]);
+                }
+
+                return $newDevice;
+            });
+
+            // --- 5. RETURN SUCCESS RESPONSE ---
+            return response()->json($device->load('sensors'), 201);
+
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Failed to create device.', 'error' => $e->getMessage()], 500);
+        }
     }
 
 
     public function index()
     {
-        $user = auth()->user(); // Get the authenticated user
-
-        $devices = Device::where('user_id', $user->id)->get(); // Only fetch devices belonging to this user
+        // --- THIS IS THE FIX ---
+        // We use with('sensors') to eager load the relationship.
+        // This ensures the 'sensors' array is included in the API response.
+        $devices = auth()->user()->devices()->with('sensors')->get();
 
         return response()->json([
-            'status' => true,
             'devices' => $devices
         ]);
     }
@@ -81,16 +111,29 @@ class DeviceController extends Controller
 
 
 
-    public function getByDevice($device_id)
-    {
-        $data = SensorData::where('device_id', $device_id)->orderBy('created_at', 'desc')->get();
+//   public function getByDevice($device_id)
+// {
+//     // First, confirm the device exists
+//     $device = Device::find($device_id);
+//     if (!$device) {
+//         return response()->json(['message' => 'Device not found.'], 404);
+//     }
 
-        if ($data->isEmpty()) {
-            return response()->json(['message' => 'No sensor data found for this device.'], 404);
-        }
+//     // Get an array of all sensor IDs that belong to this device
+//     $sensorIds = $device->sensors()->pluck('id');
 
-        return response()->json($data);
-    }
+//     // Now, fetch all SensorData records where the device_sensor_id is in that array
+//     $data = SensorData::whereIn('device_sensor_id', $sensorIds)
+//         ->orderBy('timestamp', 'desc') // It's better to order by the reading's timestamp
+//         ->limit(50000)
+//         ->get();
+
+//     if ($data->isEmpty()) {
+//         return response()->json(['message' => 'No sensor data found for this device.'], 404);
+//     }
+
+//     return response()->json($data);
+// }
     public function show($id)
     {
         $device = Device::find($id);

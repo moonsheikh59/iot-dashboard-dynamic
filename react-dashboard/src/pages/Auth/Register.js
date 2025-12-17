@@ -4,7 +4,16 @@ import axios from 'axios';
 import API_BASE_URL from "../../apiConfig";
 
 function Register() {
-    const [formData, setFormData] = useState({ name: '', email: '', password: '', confirmPassword: '' });
+    // --- FIX 1: Add new fields to the state ---
+    const [formData, setFormData] = useState({ 
+        name: '', 
+        email: '', 
+        password: '', 
+        confirmPassword: '',
+        number: '',
+        address: '',
+        status: '' 
+    });
     const navigate = useNavigate();
     
     const handleChange = (e) => {
@@ -19,20 +28,29 @@ function Register() {
         }
 
         try {
+            // --- FIX 2: Send new fields to the API ---
             await axios.post(`${API_BASE_URL}/register`, {
                 name: formData.name,
                 email: formData.email,
                 password: formData.password,
                 password_confirmation: formData.confirmPassword,
+                number: formData.number,
+                address: formData.address,
+                status: formData.status
             });
-            alert('Signup successful');
+            
+            alert('Signup successful. Please check your email to verify your account.');
             navigate('/login');
+
         } catch (error) {
-            console.error('Signup failed', error);
-            alert('Signup failed. Please check your inputs.');
+            if (error.response && error.response.data && error.response.data.errors) {
+                alert(JSON.stringify(error.response.data.errors, null, 2));
+            } else {
+                alert('Signup failed. Please check your inputs.');
+            }
         }
     };
-
+    
     return (
         <div className="container mt-5">
             <div className="row justify-content-center">
@@ -49,6 +67,21 @@ function Register() {
                                     <label>Email:</label>
                                     <input type="email" name="email" className="form-control" onChange={handleChange} required />
                                 </div>
+
+                                {/* --- FIX 3: Add new form fields below --- */}
+                                
+                                <div className="mb-3">
+                                    <label>Number:</label>
+                                    <input type="text" name="number" className="form-control" onChange={handleChange} required />
+                                </div>
+                                <div className="mb-3">
+                                    <label>Address:</label>
+                                    <input type="text" name="address" className="form-control" onChange={handleChange} required />
+                                </div>
+                              
+                                
+                                {/* --- End of new fields --- */}
+
                                 <div className="mb-3">
                                     <label>Password:</label>
                                     <input type="password" name="password" className="form-control" onChange={handleChange} required />

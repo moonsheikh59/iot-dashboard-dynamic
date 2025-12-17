@@ -1,0 +1,355 @@
+/* Universal Responsive Styles for IOT Dashboard */
+
+/* Base responsive grid system */
+.responsive-grid {
+  display: grid;
+  gap: clamp(12px, 2vw, 20px);
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+/* Responsive grid variations */
+.responsive-grid-2 {
+  display: grid;
+  gap: clamp(12px, 2vw, 20px);
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.responsive-grid-3 {
+  display: grid;
+  gap: clamp(12px, 2vw, 20px);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.responsive-grid-4 {
+  display: grid;
+  gap: clamp(12px, 2vw, 20px);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+/* Mobile specific overrides */
+@media (max-width: 768px) {
+  .responsive-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  
+  .responsive-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  
+  .responsive-grid-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  
+  .responsive-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .responsive-grid,
+  .responsive-grid-2,
+  .responsive-grid-3,
+  .responsive-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Container responsiveness */
+.responsive-container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: clamp(12px, 3vw, 24px);
+}
+
+.responsive-container-full {
+  width: 100%;
+  padding: clamp(12px, 3vw, 24px);
+}
+
+/* Card components */
+.responsive-card {
+  background: white;
+  border-radius: clamp(8px, 1vw, 12px);
+  padding: clamp(16px, 3vw, 24px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  transition: transform 0.2s ease;
+}
+
+.responsive-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+/* Typography */
+.responsive-title {
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: bold;
+  color: #1f2937;
+  margin-bottom: clamp(8px, 1vw, 16px);
+}
+
+.responsive-subtitle {
+  font-size: clamp(18px, 3vw, 24px);
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: clamp(8px, 1vw, 12px);
+}
+
+.responsive-text {
+  font-size: clamp(14px, 2vw, 16px);
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.responsive-small-text {
+  font-size: clamp(12px, 1.5vw, 14px);
+  color: #6b7280;
+}
+
+/* Buttons */
+.responsive-btn {
+  padding: clamp(8px, 1.5vw, 12px) clamp(16px, 3vw, 24px);
+  font-size: clamp(14px, 2vw, 16px);
+  border-radius: clamp(6px, 1vw, 8px);
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.responsive-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.9;
+}
+
+.responsive-btn-primary {
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  color: white;
+}
+
+.responsive-btn-secondary {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.responsive-btn-danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: white;
+}
+
+/* Tables */
+.responsive-table-container {
+  overflow-x: auto;
+  background: white;
+  border-radius: clamp(8px, 1vw, 12px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.responsive-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 600px;
+}
+
+.responsive-table th,
+.responsive-table td {
+  padding: clamp(8px, 1.5vw, 12px);
+  text-align: left;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: clamp(12px, 1.8vw, 14px);
+}
+
+.responsive-table th {
+  background: #f9fafb;
+  font-weight: 600;
+  color: #374151;
+}
+
+/* Forms */
+.responsive-form-group {
+  margin-bottom: clamp(16px, 2vw, 20px);
+}
+
+.responsive-form-label {
+  display: block;
+  font-size: clamp(14px, 2vw, 16px);
+  font-weight: 500;
+  color: #374151;
+  margin-bottom: clamp(4px, 0.5vw, 8px);
+}
+
+.responsive-form-input {
+  width: 100%;
+  padding: clamp(8px, 1.5vw, 12px);
+  font-size: clamp(14px, 2vw, 16px);
+  border: 1px solid #d1d5db;
+  border-radius: clamp(6px, 1vw, 8px);
+  transition: border-color 0.2s ease;
+}
+
+.responsive-form-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+/* Charts and graphs */
+.responsive-chart-container {
+  width: 100%;
+  height: clamp(300px, 40vw, 500px);
+  background: white;
+  border-radius: clamp(8px, 1vw, 12px);
+  padding: clamp(16px, 2vw, 20px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+/* Dashboard stats */
+.responsive-stat-card {
+  background: white;
+  border-radius: clamp(8px, 1vw, 12px);
+  padding: clamp(16px, 2vw, 20px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  text-align: center;
+  min-height: clamp(120px, 15vw, 150px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.responsive-stat-number {
+  font-size: clamp(24px, 4vw, 36px);
+  font-weight: bold;
+  color: #1f2937;
+  margin-bottom: clamp(4px, 0.5vw, 8px);
+}
+
+.responsive-stat-label {
+  font-size: clamp(12px, 1.5vw, 14px);
+  color: #6b7280;
+  font-weight: 500;
+}
+
+/* Navigation improvements */
+.responsive-nav-item {
+  margin-bottom: clamp(4px, 0.5vw, 8px);
+}
+
+.responsive-nav-link {
+  padding: clamp(10px, 2vw, 15px);
+  font-size: clamp(14px, 2vw, 16px);
+  border-radius: clamp(6px, 1vw, 8px);
+  transition: all 0.2s ease;
+}
+
+/* Utility classes */
+.responsive-spacing-sm {
+  margin: clamp(8px, 1vw, 12px);
+}
+
+.responsive-spacing-md {
+  margin: clamp(16px, 2vw, 24px);
+}
+
+.responsive-spacing-lg {
+  margin: clamp(24px, 3vw, 32px);
+}
+
+.responsive-padding-sm {
+  padding: clamp(8px, 1vw, 12px);
+}
+
+.responsive-padding-md {
+  padding: clamp(16px, 2vw, 24px);
+}
+
+.responsive-padding-lg {
+  padding: clamp(24px, 3vw, 32px);
+}
+
+/* Modal responsiveness */
+.responsive-modal {
+  width: clamp(300px, 90vw, 600px);
+  max-height: 90vh;
+  overflow-y: auto;
+  margin: clamp(20px, 5vh, 50px) auto;
+}
+
+/* Loading states */
+.responsive-loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: clamp(200px, 30vw, 300px);
+  font-size: clamp(14px, 2vw, 16px);
+  color: #6b7280;
+}
+
+/* Error states */
+.responsive-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  padding: clamp(12px, 2vw, 16px);
+  border-radius: clamp(6px, 1vw, 8px);
+  font-size: clamp(14px, 2vw, 16px);
+}
+
+/* Success states */
+.responsive-success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #059669;
+  padding: clamp(12px, 2vw, 16px);
+  border-radius: clamp(6px, 1vw, 8px);
+  font-size: clamp(14px, 2vw, 16px);
+}
+
+/* Warning states */
+.responsive-warning {
+  background: #fffbeb;
+  border: 1px solid #fed7aa;
+  color: #d97706;
+  padding: clamp(12px, 2vw, 16px);
+  border-radius: clamp(6px, 1vw, 8px);
+  font-size: clamp(14px, 2vw, 16px);
+}
+
+/* Device specific breakpoints */
+@media (max-width: 576px) {
+  .hide-mobile {
+    display: none !important;
+  }
+  
+  .responsive-container,
+  .responsive-container-full {
+    padding: 12px;
+  }
+}
+
+@media (min-width: 577px) and (max-width: 768px) {
+  .hide-tablet {
+    display: none !important;
+  }
+}
+
+@media (min-width: 769px) {
+  .hide-desktop {
+    display: none !important;
+  }
+}
+
+/* Print styles */
+@media print {
+  .responsive-card,
+  .responsive-chart-container {
+    box-shadow: none;
+    border: 1px solid #e5e7eb;
+  }
+  
+  .responsive-btn {
+    display: none;
+  }
+}

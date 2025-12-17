@@ -1,14 +1,12 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { Card, Container, Row, Col, Spinner, Alert, Button, Table, Form } from "react-bootstrap";
+import { Card, Container, Row, Col, Spinner, Alert, Button, Table, Form, Pagination } from "react-bootstrap";
 import {
-  LineChart,
-  Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
   ResponsiveContainer,
-  BarChart,
-  Bar,
   CartesianGrid,
   Cell
 } from "recharts";
@@ -34,7 +32,114 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import AirQualityAqiCards from "../../components/AQI/AirQualityAqiCards";
 import DeviceSelector from "../../components/Devices/DeviceSelector";
+import axios from "axios";
+import { format } from "date-fns-tz"; // install with: npm install date-fns-tz
 
+// Helper to format date in Asia/Karachi ISO8601 with offset
+function toKarachiIsoString(date) {
+  // "yyyy-MM-dd'T'HH:mm:ssXXX" gives ISO with offset, e.g. "2025-07-31T10:00:00+05:00"
+  return format(date, "yyyy-MM-dd'T'HH:mm:ssXXX", { timeZone: "Asia/Karachi" });
+}
+
+
+// Updated utility: Generate time slots based on filter requirements
+function generateTimeSlots(filter, startDate, endDate) {
+  const slots = [];
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+
+  if (filter === "24h" || filter === "12h") {
+    // For 24h/12h views, generate 5-minute slots to show all possible data points
+    let current = new Date(start);
+    current.setSeconds(0, 0); // Round to nearest minute
+    current.setMinutes(Math.floor(current.getMinutes() / 5) * 5); // Round to nearest 5-minute interval
+
+    while (current <= end) {
+      slots.push(new Date(current));
+      current.setMinutes(current.getMinutes() + 5); // Add 5 minutes
+    }
+  } else if (filter === "7d") {
+    // For 7 days, generate hourly slots
+    let current = new Date(start);
+    current.setMinutes(0, 0, 0);
+    while (current <= end) {
+      slots.push(new Date(current));
+      current.setHours(current.getHours() + 1);
+    }
+  }
+  return slots;
+}
+
+// Updated utility: Handle data merging differently for different filters
+function mergeTrendDataIntoSlots(slots, apiData, filter) {
+  if (filter === "7d") {
+    // For 7 days, average all data points within each hour slot
+    return slots.map(slot => {
+      const slotStart = new Date(slot);
+      const slotEnd = new Date(slotStart);
+      slotEnd.setMinutes(59, 59, 999);
+      // Find all API data points within this hour
+      const pointsInHour = apiData.filter(item => {
+        const t = new Date(item.time);
+        return t >= slotStart && t <= slotEnd;
+      });
+      let avgAqi = null;
+      if (pointsInHour.length > 0) {
+        avgAqi = pointsInHour.reduce((sum, p) => sum + (p.aqi || 0), 0) / pointsInHour.length;
+        avgAqi = Math.round(avgAqi); // Optional: round to integer
+      }
+      return {
+        time: slotStart.toISOString(),
+        aqi: avgAqi
+      };
+    });
+  }
+  // For 12h/24h/custom: just return API data as-is, no slotting/merging
+  return apiData.map(item => ({
+    time: item.time,
+    aqi: item.aqi,
+  }));
+}
+
+const formatXAxisTick = (tick, aqiTrendFilter) => {
+  const date = new Date(tick);
+
+  if (aqiTrendFilter === "24h" || aqiTrendFilter === "12h") {
+    // Only show hour, AM/PM, e.g. '11 AM'
+    const hours = date.getHours();
+    const ampm = hours >= 12 ? "PM" : "AM";
+    const displayHours = hours % 12 || 12;
+    return `${displayHours} ${ampm}`;
+  } else if (aqiTrendFilter === "7d") {
+    // Show label only for first hour of each day (midnight), otherwise blank
+    if (date.getHours() === 0) {
+      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const dayName = dayNames[date.getDay()];
+      const dayOfMonth = date.getDate();
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const monthName = monthNames[date.getMonth()];
+      return `${dayName}\n${monthName} ${dayOfMonth}`;
+    } else {
+      return "";
+    }
+  } else if (aqiTrendFilter === "custom") {
+    // Show date + hour:minute for custom
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const monthName = monthNames[date.getMonth()];
+    const day = date.getDate();
+    const hours = date.getHours();
+    const minutes = date.getMinutes();
+    if (minutes === 0) {
+      return `${monthName} ${day}\n${hours}:00`;
+    } else {
+      return "";
+    }
+  } else {
+    return date.toLocaleDateString();
+  }
+};
 // AQI keys to compare
 const AQI_KEYS = [
   "AQI_PM2.5",
@@ -45,7 +150,6 @@ const AQI_KEYS = [
   "Sensor1_AQI_O3"
 ];
 
-// Helper functions and constants
 const getAQIColor = (aqi) => {
   if (aqi <= 50) return "#009966";
   if (aqi <= 100) return "#ffde33";
@@ -53,17 +157,6 @@ const getAQIColor = (aqi) => {
   if (aqi <= 200) return "#cc0033";
   if (aqi <= 300) return "#660099";
   return "#7e0023";
-};
-
-const formatTime = (isoString) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  let hours = date.getHours();
-  const minutes = date.getMinutes();
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12 || 12;
-  const mins = minutes < 10 ? `0${minutes}` : minutes;
-  return `${hours}:${mins} ${ampm}`;
 };
 
 const AQIGauge = ({ value }) => {
@@ -153,23 +246,34 @@ const pollutantChartTimeOptions = [
   { label: "Custom", value: "custom" },
 ];
 
+const PAGE_SIZE = 20; // Number of rows per page
+
 const AirQuality = () => {
   // Device dropdown state
   const [devices, setDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(15); // default to 15
   const [deviceLoading, setDeviceLoading] = useState(true);
 
-  // AQI dashboard state
-  const [aqiData, setAqiData] = useState([]);
-  const [pollutantData, setPollutantData] = useState([]);
+  // AQI dashboard state (NEW API DATA)
+  const [aqiTrend, setAqiTrend] = useState([]);
+  const [breakdown, setBreakdown] = useState([]);
   const [latestAQI, setLatestAQI] = useState(0);
+  const [latestAQILabel, setLatestAQILabel] = useState("");
   const [latestAQISource, setLatestAQISource] = useState("");
+  const [latestAQIDate, setLatestAQIDate] = useState("");
+  const [latestAQITime, setLatestAQITime] = useState("");
+  const [latestAQIReadableDate, setLatestAQIReadableDate] = useState("");
+  const [pollutantAverages, setPollutantAverages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [showTable, setShowTable] = useState(false);
 
-  const [rawSensorData, setRawSensorData] = useState([]);
-  const [filteredSensorData, setFilteredSensorData] = useState([]);
+  // Table state
+  const [tableData, setTableData] = useState([]);
+  const [tableTotal, setTableTotal] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Filters for table
   const [period, setPeriod] = useState("7d");
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
@@ -179,23 +283,34 @@ const AirQuality = () => {
   const [endDate, setEndDate] = useState(() => new Date());
   const [pollutantFilter, setPollutantFilter] = useState("");
 
+  // AQI Trend filters (for display only, API always returns all data)
   const [aqiTrendFilter, setAqiTrendFilter] = useState("24h");
-  const [customAqiStart, setCustomAqiStart] = useState(
-    () => new Date(Date.now() - 24 * 60 * 60 * 1000)
-  );
-  const [customAqiEnd, setCustomAqiEnd] = useState(() => new Date());
+  const [customAqiStart, setCustomAqiStart] = useState(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  const [customAqiEnd, setCustomAqiEnd] = useState(new Date());
 
+  const [filteredAqiDatatrend, setFilteredAqiDatatrend] = useState([]);
+  const [trendloading, setTrendloading] = useState(false);
+  const [trenderror, setTrenderror] = useState(null);
+
+  // Pollutant chart filter (for display only)
   const [pollutantChartTime, setPollutantChartTime] = useState("24h");
-  const [pollutantChartCustomStart, setPollutantChartCustomStart] = useState(() => new Date(Date.now() - 24 * 60 * 60 * 1000));
-  const [pollutantChartCustomEnd, setPollutantChartCustomEnd] = useState(() => new Date());
+  const [pollutantChartCustomStart, setPollutantChartCustomStart] = useState(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  const [pollutantChartCustomEnd, setPollutantChartCustomEnd] = useState(new Date());
   const [pollutantChartType, setPollutantChartType] = useState("");
-
-  // 1. Load devices for dropdown
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  // 1. Load devices for dropdown (unchanged)
   useEffect(() => {
     const fetchDevices = async () => {
       setDeviceLoading(true);
       try {
         const token = localStorage.getItem("token");
+        setIsLoggedIn(!!token);
+         if (!token) { // Optional: Skip fetching devices if not logged in
+          setDeviceLoading(false);
+          setDevices([]); // Clear devices if not logged in
+          setSelectedDeviceId(null); // Clear selected device
+          return;
+        }
         const response = await fetch(`${API_BASE_URL}/aqi/devices`, {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -206,9 +321,7 @@ const AirQuality = () => {
         const devicesList = data.devices || [];
         setDevices(devicesList);
 
-        // Default selection logic
         if (devicesList.length > 0) {
-          // If device 15 exists, select it, else select first device
           const id15 = devicesList.find((d) => d.id === 15);
           setSelectedDeviceId(id15 ? 15 : devicesList[0].id);
         }
@@ -221,93 +334,264 @@ const AirQuality = () => {
     fetchDevices();
   }, []);
 
-  // 2. Fetch sensor data for selected device
+  // 2. Fetch AQI Main Value (with polling)
   useEffect(() => {
     if (!selectedDeviceId) return;
-    const fetchAQIData = async () => {
-      setLoading(true);
-      setErrorMsg("");
-      try {
-        const token = localStorage.getItem("token");
-        const response = await fetch(`${API_BASE_URL}/sensor-data/${selectedDeviceId}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        });
-        const data = await response.json();
+    setLoading(true);
+    setErrorMsg("");
 
-        setRawSensorData(data);
-
-        data.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-
-        const groups = [];
-        for (let i = 0; i < data.length; i += 16) {
-          groups.push(data.slice(i, i + 16));
-        }
-
-        // AQI Trend (all groups)
-        const aqiTrend = [];
-        groups.forEach((group) => {
-          let time = "";
-          let groupAqiVals = {};
-          group.forEach((item) => {
-            if (!time && item.created_at) time = item.created_at;
-            if (AQI_KEYS.includes(item.sensor_key)) {
-              groupAqiVals[item.sensor_key] = parseFloat(item.sensor_value);
-            }
-          });
-          const aqi = Math.max(...AQI_KEYS.map((k) => groupAqiVals[k] || 0));
-          aqiTrend.push({ time, aqi });
-        });
-
-        // For gauge and pollutants (latest group)
-        let latestGroup = groups[0] || [];
-        let aqiValues = {};
-        const pollutants = [];
-        latestGroup.forEach((item) => {
-          if (AQI_KEYS.includes(item.sensor_key)) {
-            aqiValues[item.sensor_key] = parseFloat(item.sensor_value);
+    const fetchLatestAQI = () => {
+      axios
+        .get(`${API_BASE_URL}/latest/${selectedDeviceId}`)
+        .then((res) => {
+          setLatestAQI(res.data.aqi || 0);
+          setLatestAQILabel(res.data.aqi_label || "");
+          setLatestAQISource(res.data.main_pollutant || "");
+          setLatestAQIDate(res.data.date || "");
+          setLatestAQITime(res.data.time || "");
+          setLatestAQIReadableDate(res.data.readable_date || "");
+        })
+        .catch((err) => {
+          if (err.response && err.response.status === 404) {
+            setErrorMsg("No AQI data found for this device.");
+          } else {
+            setErrorMsg("Failed to fetch AQI data.");
           }
-          if (
-            ["PM2.5", "PM10", "Sensor1_Temperature", "Sensor1_Concentration"].includes(item.sensor_key)
-          ) {
-            pollutants.push({
-              pollutant: item.sensor_key,
-              value: parseFloat(item.sensor_value),
-              icon: pollutantIcons[item.sensor_key] || null,
-            });
-          }
-        });
-        const maxAQIKey = Object.keys(aqiValues).reduce(
-          (maxKey, key) =>
-            aqiValues[key] > (aqiValues[maxKey] ?? -Infinity) ? key : maxKey,
-          AQI_KEYS[0]
-        );
-        const latestAQIValue = aqiValues[maxAQIKey] || 0;
-        const latestSource = maxAQIKey;
-
-        setAqiData(aqiTrend);
-        setPollutantData(pollutants);
-        setLatestAQI(latestAQIValue);
-        setLatestAQISource(latestSource);
-      } catch (err) {
-        setErrorMsg("Failed to load AQI data.");
-        setAqiData([]);
-        setPollutantData([]);
-        setLatestAQI(0);
-        setLatestAQISource("");
-        setRawSensorData([]);
-      }
-      setLoading(false);
+          setLatestAQI(0);
+          setLatestAQILabel("");
+          setLatestAQISource("");
+          setLatestAQIDate("");
+          setLatestAQITime("");
+          setLatestAQIReadableDate("");
+        })
+        .finally(() => setLoading(false));
     };
 
-    fetchAQIData();
+    fetchLatestAQI();
+
+    const interval = setInterval(fetchLatestAQI, 5 * 60 * 1000);
+    return () => clearInterval(interval);
   }, [selectedDeviceId]);
 
-  // Filtering logic for table and export
+  // 3. Fetch AQI Trend (with polling)
+  // useEffect(() => {
+  //   if (!selectedDeviceId) return;
+
+  //   const fetchTrendData = async () => {
+  //     setTrendloading(true);
+  //     setTrenderror(null);
+  //     try {
+  //       const response = await axios.get(`${API_BASE_URL}/trend-all/${selectedDeviceId}`, {
+  //         params: {
+  //           range: aqiTrendFilter,
+  //           start: customAqiStart,
+  //           end: customAqiEnd,
+  //         }
+  //       });
+  //       setFilteredAqiDatatrend(response.data);
+  //     } catch (err) {
+  //       console.error(err);
+  //       if (err.response && err.response.status === 404) {
+  //         setFilteredAqiDatatrend([]);
+  //       } else {
+  //         setTrenderror("Failed to fetch AQI trend data.");
+  //       }
+  //     } finally {
+  //       setTrendloading(false);
+  //     }
+  //   };
+
+  //   fetchTrendData();
+
+  //   const interval = setInterval(fetchTrendData, 5 * 60 * 1000);
+  //   return () => clearInterval(interval);
+  // }, [selectedDeviceId, aqiTrendFilter, customAqiStart, customAqiEnd]);
+
+
   useEffect(() => {
-    let filtered = rawSensorData;
+    if (!selectedDeviceId) return;
+
+    const fetchTrendData = async () => {
+      setTrendloading(true);
+      setTrenderror(null);
+
+      try {
+        let params = {};
+        const now = new Date();
+        let startDate, endDate;
+
+        if (aqiTrendFilter === "12h") {
+          startDate = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+          endDate = now;
+        } else if (aqiTrendFilter === "24h") {
+          startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+          endDate = now;
+        } else if (aqiTrendFilter === "7d") {
+          startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+          endDate = now;
+        } else if (aqiTrendFilter === "custom") {
+          startDate = customAqiStart;
+          endDate = customAqiEnd;
+        }
+
+        if (startDate && endDate) {
+          params.start = toKarachiIsoString(startDate);
+          params.end = toKarachiIsoString(endDate);
+        }
+
+        const response = await axios.get(`${API_BASE_URL}/trend-all/${selectedDeviceId}`, { params });
+
+        setFilteredAqiDatatrend(response.data || []);
+      } catch (err) {
+        console.error(err);
+        if (err.response && err.response.status === 404) {
+          setFilteredAqiDatatrend([]);
+        } else {
+          setTrenderror("Failed to fetch AQI trend data.");
+        }
+      } finally {
+        setTrendloading(false);
+      }
+    };
+
+    fetchTrendData();
+    const interval = setInterval(fetchTrendData, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [selectedDeviceId, aqiTrendFilter, customAqiStart, customAqiEnd]);
+
+  const now = new Date();
+  let trendStartDate, trendEndDate;
+
+  if (aqiTrendFilter === "12h") {
+    trendStartDate = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+    trendEndDate = now;
+  } else if (aqiTrendFilter === "24h") {
+    trendStartDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    trendEndDate = now;
+  } else if (aqiTrendFilter === "7d") {
+    trendStartDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    trendEndDate = now;
+  } else if (aqiTrendFilter === "custom") {
+    trendStartDate = customAqiStart;
+    trendEndDate = customAqiEnd;
+  }
+
+  // Only generate slots for 7d, otherwise leave empty
+  const timeSlots = useMemo(
+    () => aqiTrendFilter === "7d"
+      ? generateTimeSlots("7d", trendStartDate, trendEndDate)
+      : [],
+    [aqiTrendFilter, trendStartDate, trendEndDate]
+  );
+
+  // Use slot logic for 7d, direct data for 12h/24h/custom
+  const chartData = useMemo(
+    () => mergeTrendDataIntoSlots(timeSlots, filteredAqiDatatrend, aqiTrendFilter),
+    [timeSlots, filteredAqiDatatrend, aqiTrendFilter]
+  );
+
+
+  /** 
+  // Option 2: (Uncomment if you want to show gaps for missing 5-minute intervals)
+  // Only use if you want to visualize missing data as empty gaps.
+  if (!filteredAqiDatatrend.length) return [];
+  const sorted = [...filteredAqiDatatrend].sort((a, b) => new Date(a.time) - new Date(b.time));
+  const result = [];
+  let current = new Date(sorted[0].time);
+  const end = new Date(sorted[sorted.length - 1].time);
+  let i = 0;
+  while (current <= end) {
+    if (i < sorted.length && Math.abs(new Date(sorted[i].time) - current) < 3 * 60 * 1000) { // 3 min tolerance
+      result.push({ time: sorted[i].time, aqi: sorted[i].aqi });
+      i++;
+    } else {
+      result.push({ time: current.toISOString(), aqi: null });
+    }
+    current = new Date(current.getTime() + 5 * 60 * 1000);
+  }
+  return result;
+  **/
+
+
+
+
+  // 4. Fetch Breakdown (with polling)
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+    const fetchBreakdown = () => {
+      axios
+        .get(`${API_BASE_URL}/breakdown/${selectedDeviceId}`)
+        .then((res) => setBreakdown(res.data))
+        .catch(() => setBreakdown([]));
+    };
+    fetchBreakdown();
+    const interval = setInterval(fetchBreakdown, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [selectedDeviceId]);
+
+  // 5. Fetch Pollutant Averages (with polling)
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+    let startDateFilter = null;
+    let endDateFilter = null;
+    if (pollutantChartTime === "custom") {
+      startDateFilter = pollutantChartCustomStart;
+      endDateFilter = pollutantChartCustomEnd;
+    } else {
+      const now = new Date();
+      if (pollutantChartTime === "12h") {
+        startDateFilter = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+        endDateFilter = now;
+      } else if (pollutantChartTime === "24h") {
+        startDateFilter = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        endDateFilter = now;
+      } else if (pollutantChartTime === "7d") {
+        startDateFilter = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        endDateFilter = now;
+      }
+    }
+    let params = {};
+
+    // Send the date range to API, converted to Asia/Karachi timezone
+    if (startDateFilter && endDateFilter) {
+      params.start = toKarachiIsoString(startDateFilter);
+      params.end = toKarachiIsoString(endDateFilter);
+    }
+    const fetchPollutantAverages = () => {
+      axios
+        .get(`${API_BASE_URL}/pollutant-averages/${selectedDeviceId}`, { params })
+        .then((res) => setPollutantAverages(res.data))
+        .catch(() => setPollutantAverages([]));
+    };
+    fetchPollutantAverages();
+    const interval = setInterval(fetchPollutantAverages, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [selectedDeviceId, pollutantChartTime, pollutantChartCustomStart, pollutantChartCustomEnd]);
+
+  // 6. Fetch Table Data (paginated, all data, filter client-side, with polling)
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+    let url = `${API_BASE_URL}/data/${selectedDeviceId}?page=${currentPage}`;
+    const fetchTableData = () => {
+      axios
+        .get(url)
+        .then((res) => {
+          setTableData(res.data.data);
+          setTableTotal(res.data.total);
+        })
+        .catch(() => {
+          setTableData([]);
+          setTableTotal(0);
+        });
+    };
+    fetchTableData();
+    const interval = setInterval(fetchTableData, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [selectedDeviceId, currentPage]);
+
+  // Table filter (client-side for date and pollutant)
+  const filteredTableData = useMemo(() => {
+    let data = tableData;
     if (period !== "custom") {
       const now = new Date();
       let from;
@@ -320,28 +604,28 @@ const AirQuality = () => {
       } else if (period === "1y") {
         from = new Date(now.getFullYear(), 0, 1);
       }
-      filtered = filtered.filter(
+      data = data.filter(
         (item) =>
           new Date(item.created_at) >= from && new Date(item.created_at) <= now
       );
     } else if (startDate && endDate) {
-      filtered = filtered.filter(
+      data = data.filter(
         (item) =>
           new Date(item.created_at) >= startDate &&
           new Date(item.created_at) <= endDate
       );
     }
     if (pollutantFilter) {
-      filtered = filtered.filter((item) => item.sensor_key === pollutantFilter);
+      data = data.filter((item) => item.sensor_key === pollutantFilter);
     }
-    setFilteredSensorData(filtered);
-  }, [rawSensorData, period, startDate, endDate, pollutantFilter]);
+    return data;
+  }, [tableData, period, startDate, endDate, pollutantFilter]);
 
-  // Excel export
+  // Excel export (unchanged)
   const exportToExcel = () => {
     const wsData = [
       ["Sensor Key", "Value", "Created At"],
-      ...filteredSensorData.map((item) => [
+      ...filteredTableData.map((item) => [
         item.sensor_key,
         item.sensor_value,
         item.created_at,
@@ -354,14 +638,14 @@ const AirQuality = () => {
     saveAs(new Blob([wbout], { type: "application/octet-stream" }), "aqi_data.xlsx");
   };
 
-  // PDF export
+  // PDF export (unchanged)
   const exportToPDF = () => {
     const doc = new jsPDF();
     doc.text("AQI Sensor Data", 14, 16);
     doc.autoTable({
       startY: 20,
       head: [["Sensor Key", "Value", "Created At"]],
-      body: filteredSensorData.map((item) => [
+      body: filteredTableData.map((item) => [
         item.sensor_key,
         item.sensor_value,
         item.created_at,
@@ -373,70 +657,87 @@ const AirQuality = () => {
     doc.save("aqi_data.pdf");
   };
 
-  // AQI Trend: filter logic for chart
-  const filteredAqiData = useMemo(() => {
-    if (!aqiData || !aqiData.length) return [];
-    const now = new Date();
-    let from;
-    if (aqiTrendFilter === "12h") {
-      from = new Date(now.getTime() - 12 * 60 * 60 * 1000);
-    } else if (aqiTrendFilter === "24h") {
-      from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    } else if (aqiTrendFilter === "7d") {
-      from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    } else if (aqiTrendFilter === "custom") {
-      from = customAqiStart;
-    }
-    const to = aqiTrendFilter === "custom" ? customAqiEnd : now;
-    return aqiData.filter(
-      (item) =>
-        new Date(item.time) >= from && new Date(item.time) <= to
-    );
-  }, [aqiData, aqiTrendFilter, customAqiStart, customAqiEnd]);
+  // AQI Trend: filter logic for chart (client-side)
+  // const filteredAqiData = useMemo(() => {
+  //   if (!aqiTrend || !aqiTrend.length) return [];
+  //   const now = new Date();
+  //   let from;
+  //   if (aqiTrendFilter === "12h") {
+  //     from = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+  //   } else if (aqiTrendFilter === "24h") {
+  //     from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  //   } else if (aqiTrendFilter === "7d") {
+  //     from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  //   } else if (aqiTrendFilter === "custom") {
+  //     from = customAqiStart;
+  //   }
+  //   const to = aqiTrendFilter === "custom" ? customAqiEnd : now;
+  //   return aqiTrend.filter(
+  //     (item) =>
+  //       new Date(item.time) >= from && new Date(item.time) <= to
+  //   );
+  // }, [aqiTrend, aqiTrendFilter, customAqiStart, customAqiEnd]);
 
-  // Pollutant Bar Chart: filter logic
+
+
+  // Pollutant Bar Chart: filter logic (server-side, changed!)
   const filteredPollutantChartData = useMemo(() => {
-    if (!rawSensorData || !rawSensorData.length) return [];
-    const now = new Date();
-    let from;
-    if (pollutantChartTime === "12h") from = new Date(now.getTime() - 12 * 60 * 60 * 1000);
-    else if (pollutantChartTime === "24h") from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    else if (pollutantChartTime === "7d") from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    else if (pollutantChartTime === "custom") from = pollutantChartCustomStart;
-    const to = pollutantChartTime === "custom" ? pollutantChartCustomEnd : now;
-
-    const allowed = ["PM2.5", "PM10", "Sensor1_Temperature", "Sensor1_Concentration"];
-    let filtered = rawSensorData.filter(
-      item =>
-        allowed.includes(item.sensor_key) &&
-        new Date(item.created_at) >= from &&
-        new Date(item.created_at) <= to
-    );
+    if (!pollutantAverages || !pollutantAverages.length) return [];
+    let data = pollutantAverages;
     if (pollutantChartType) {
-      filtered = filtered.filter(item => item.sensor_key === pollutantChartType);
+      data = data.filter(item => item.pollutant === pollutantChartType);
     }
-    const grouped = {};
-    filtered.forEach(item => {
-      if (!grouped[item.sensor_key]) grouped[item.sensor_key] = [];
-      grouped[item.sensor_key].push(Number(item.sensor_value));
-    });
-    return Object.keys(grouped).map(pollutant => ({
-      pollutant,
-      avgValue: (grouped[pollutant].reduce((a, b) => a + b, 0) / grouped[pollutant].length).toFixed(2),
-      count: grouped[pollutant].length,
-      icon: pollutantIcons[pollutant] || null,
-    }));
-  }, [rawSensorData, pollutantChartTime, pollutantChartCustomStart, pollutantChartCustomEnd, pollutantChartType]);
+    return data;
+  }, [pollutantAverages, pollutantChartType]);
+
+  // Pagination controls (unchanged)
+  const totalPages = Math.ceil(tableTotal / PAGE_SIZE);
+
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+    let items = [];
+    let startPage = Math.max(1, currentPage - 2);
+    let endPage = Math.min(totalPages, currentPage + 2);
+
+    if (currentPage <= 3) {
+      endPage = Math.min(5, totalPages);
+    }
+    if (currentPage > totalPages - 3) {
+      startPage = Math.max(totalPages - 4, 1);
+    }
+
+    for (let number = startPage; number <= endPage; number++) {
+      items.push(
+        <Pagination.Item key={number} active={number === currentPage} onClick={() => setCurrentPage(number)}>
+          {number}
+        </Pagination.Item>
+      );
+    }
+
+    return (
+      <Pagination className="justify-content-center mt-3">
+        <Pagination.First onClick={() => setCurrentPage(1)} disabled={currentPage === 1} />
+        <Pagination.Prev onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1} />
+        {startPage > 1 && <Pagination.Ellipsis disabled />}
+        {items}
+        {endPage < totalPages && <Pagination.Ellipsis disabled />}
+        <Pagination.Next onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages} />
+        <Pagination.Last onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages} />
+      </Pagination>
+    );
+  };
 
   return (
     <Container fluid className="px-0 px-md-4">
       {/* Device picker */}
-      <DeviceSelector
-        deviceLoading={deviceLoading}
-        devices={devices}
-        selectedDeviceId={selectedDeviceId}
-        setSelectedDeviceId={setSelectedDeviceId}
-      />
+     {isLoggedIn && ( // <--- Add this conditional rendering
+     <DeviceSelector
+      deviceLoading={deviceLoading}
+      devices={devices}
+      selectedDeviceId={selectedDeviceId}
+      setSelectedDeviceId={setSelectedDeviceId}
+    />
+    )}
 
       {/* Existing Dashboard UI */}
       {loading ? (
@@ -459,7 +760,7 @@ const AirQuality = () => {
                   padding: "2rem 1rem"
                 }}
               >
-                <Card.Body>
+                <Card.Body style={{ position: "relative" }}>
                   <Row className="align-items-center justify-content-center flex-column flex-md-row">
                     {/* AQI Gauge */}
                     <Col xs={12} md={7} className="mb-4 mb-md-0">
@@ -468,7 +769,8 @@ const AirQuality = () => {
                           background: "rgba(255,255,255,0.85)",
                           borderRadius: "2rem",
                           boxShadow: "0 8px 32px rgba(44,62,80,0.08)",
-                          padding: "2rem 0"
+                          padding: "2rem 0",
+                          position: "relative"
                         }}
                       >
                         <Card.Title style={{ fontSize: 24, fontWeight: 700, color: "#2d3a8c" }}>
@@ -489,18 +791,34 @@ const AirQuality = () => {
                           }
                         </div>
                         <div className="mt-2 fw-bold" style={{ color: getAQIColor(latestAQI), fontSize: 18 }}>
-                          {latestAQI <= 50
-                            ? "Good"
-                            : latestAQI <= 100
-                              ? "Moderate"
-                              : latestAQI <= 150
-                                ? "Unhealthy (SG)"
-                                : latestAQI <= 200
-                                  ? "Unhealthy"
-                                  : latestAQI <= 300
-                                    ? "Very Unhealthy"
-                                    : "Hazardous"}
+                          {latestAQILabel}
                         </div>
+                        {/* Date and Time (right-bottom corner) */}
+                        {(latestAQIDate || latestAQITime) && (
+                          <div
+                            style={{
+                              position: "absolute",
+                              right: 10,
+                              bottom: 10,
+                              borderRadius: "0.75rem",
+                              padding: "0.4rem 1rem",
+                              fontSize: 12,
+                              color: "#222222c4",
+                              fontWeight: 400,
+                              minWidth: 110,
+                              textAlign: "right",
+                              zIndex: 2
+                            }}
+                          >
+                            <div>
+                              <span role="img" aria-label="calendar" style={{ marginRight: 4 }}></span>
+                              Last Update:{" "}
+                              {latestAQIReadableDate || latestAQIDate}
+                              <span role="img" aria-label="clock" style={{ marginRight: 4, marginLeft: 4 }}></span>
+                              {latestAQITime}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </Col>
                     {/* AQI Legend */}
@@ -605,58 +923,95 @@ const AirQuality = () => {
                     </div>
                   )}
                   <div style={{ width: "100%", minHeight: 240 }}>
-                    <ResponsiveContainer width="100%" height={320}>
-                      <LineChart data={filteredAqiData}>
-                        <defs>
-                          <linearGradient id="aqiLine" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#8884d8" stopOpacity={0.8} />
-                            <stop offset="100%" stopColor="#2d3a8c" stopOpacity={0.3} />
-                          </linearGradient>
-                        </defs>
-                        <XAxis
-                          dataKey="time"
-                          tickFormatter={(tick) => {
-                            const d = new Date(tick);
-                            if (aqiTrendFilter === "7d") {
-                              return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:00`;
-                            } else {
-                              return `${d.getHours()}:${d.getMinutes().toString().padStart(2, "0")}`;
-                            }
+                    {trendloading ? (
+                      <div className="d-flex justify-content-center align-items-center" style={{ height: 240 }}>
+                        <Spinner animation="border" variant="primary" />
+                      </div>
+                    ) : trenderror ? (
+                      <div className="text-center text-danger mt-3">{trenderror}</div>
+                    ) : chartData.length === 0 ? (
+                      <div className="text-center text-muted mt-3">
+                        No AQI data available for the selected period.
+                      </div>
+                    ) : (
+                      <>
+                        <ResponsiveContainer width="100%" height={320}>
+                          <BarChart
+                            data={chartData}
+                            barCategoryGap="0%" // <-- this makes bars as close as possible
+                          >
+                            <CartesianGrid stroke="#e0e7ff" strokeDasharray="4 4" />
+                            <XAxis
+                              dataKey="time"
+                              tickFormatter={(tick) => formatXAxisTick(tick, aqiTrendFilter)}
+                              interval={
+                                aqiTrendFilter === "7d"
+                                  ? 0
+                                  : aqiTrendFilter === "24h" || aqiTrendFilter === "12h"
+                                    ? 3 // try 2, 3, or 4 for best result
+                                    : 0
+                              }
+                              angle={aqiTrendFilter === 'custom' || aqiTrendFilter === "7d" ? -45 : 0}
+                              textAnchor={aqiTrendFilter === 'custom' || aqiTrendFilter === "7d" ? 'end' : 'middle'}
+                              tick={{ fontSize: 10, fontWeight: 400 }}
+                              height={aqiTrendFilter === 'custom' || aqiTrendFilter === "7d" ? 80 : 40}
+                            />
+                            <Tooltip
+                              formatter={(value) => [`${value}`, "AQI"]}
+                              labelFormatter={(label) => {
+                                const date = new Date(label);
+                                return date.toLocaleString('en-US', {
+                                  weekday: 'short',
+                                  year: 'numeric',
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                  hour12: true
+                                });
+                              }}
+                              contentStyle={{
+                                background: "rgba(255,255,255,0.97)",
+                                borderColor: "#2d3a8c",
+                              }}
+                            />
+                            <Bar dataKey="aqi" radius={[6, 6, 0, 0]} barSize={12}>
+                              {chartData.map((entry, idx) => (
+                                <Cell key={`cell-${idx}`} fill={getAQIColor(entry.aqi)} />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                        <div
+                          className="d-flex justify-content-between align-items-center mt-2"
+                          style={{ fontSize: 13 }}
+                        >
+                          <span style={{ color: "#009966" }}>Good</span>
+                          <span style={{ color: "#ffde33" }}>Moderate</span>
+                          <span style={{ color: "#ff9933" }}>Unhealthy Sensitive Groups</span>
+                          <span style={{ color: "#cc0033" }}>Unhealthy</span>
+                          <span style={{ color: "#660099" }}>Very Unhealthy</span>
+                          <span style={{ color: "#7e0023" }}>Hazardous</span>
+                        </div>
+                        <div
+                          style={{
+                            height: 4,
+                            width: "100%",
+                            margin: "2px 0 16px 0",
+                            background:
+                              "linear-gradient(to right, #009966 0%, #ffde33 20%, #ff9933 40%, #cc0033 60%, #660099 80%, #7e0023 100%)",
                           }}
-                          minTickGap={20}
                         />
-                        <YAxis />
-                        <Tooltip
-                          contentStyle={{ background: "rgba(255,255,255,0.97)", borderColor: "#2d3a8c" }}
-                          labelFormatter={(label) => {
-                            const d = new Date(label);
-                            return d.toLocaleString();
-                          }}
-                        />
-                        <CartesianGrid stroke="#e0e7ff" strokeDasharray="4 4" />
-                        <Line
-                          type="monotone"
-                          dataKey="aqi"
-                          stroke="url(#aqiLine)"
-                          strokeWidth={3}
-                          dot={{ r: 6, stroke: "#2d3a8c", strokeWidth: 2, fill: "#fff" }}
-                          activeDot={{ r: 8, fill: "#ffde33", stroke: "#2d3a8c", strokeWidth: 3 }}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
+                      </>
+                    )}
                   </div>
-                  {filteredAqiData.length === 0 && (
-                    <div className="text-center text-muted mt-3">
-                      No AQI data available for the selected period.
-                    </div>
-                  )}
                 </Card.Body>
               </Card>
             </Col>
           </Row>
 
-          <AirQualityAqiCards sensorData={rawSensorData} />
-
+          {/* AQI Breakdown Cards */}
+          <AirQualityAqiCards sensorData={breakdown} selectedDeviceId={selectedDeviceId} />
           {/* Pollutant Bar Chart */}
           <Row className="mb-4 g-0">
             <Col xs={12}>
@@ -739,6 +1094,16 @@ const AirQuality = () => {
                           dataKey="pollutant"
                           label={{ value: "Pollutant", position: "insideBottom", dy: 10, fontWeight: 600 }}
                           tick={{ fontWeight: 500, fontSize: 15 }}
+                          tickFormatter={(value) => {
+                            // Clean display names
+                            const displayNames = {
+                              'PM2.5': 'PM2.5',
+                              'PM10': 'PM10',
+                              'Sensor1_Temperature': 'Temperature',
+                              'Sensor1_Concentration': 'Concentration'
+                            };
+                            return displayNames[value] || value;
+                          }}
                         />
                         <YAxis
                           label={{
@@ -754,8 +1119,21 @@ const AirQuality = () => {
                           domain={['auto', 'auto']}
                         />
                         <Tooltip
-                          formatter={(value, name) => [`${value}`, name === "avgValue" ? "Avg Value" : name]}
-                          labelFormatter={name => `Pollutant: ${name}`}
+                          formatter={(value, name) => [`${value}`, "Average Value"]}
+                          labelFormatter={(label) => {
+                            const displayNames = {
+                              'PM2.5': 'PM2.5',
+                              'PM10': 'PM10',
+                              'Sensor1_Temperature': 'Temperature',
+                              'Sensor1_Concentration': 'Concentration'
+                            };
+                            return `Pollutant: ${displayNames[label] || label}`;
+                          }}
+                          contentStyle={{
+                            background: "rgba(255,255,255,0.97)",
+                            borderColor: "#2d3a8c",
+                            borderRadius: "8px"
+                          }}
                         />
                         <CartesianGrid strokeDasharray="3 3" stroke="#e0e0e0" />
                         <Bar
@@ -900,16 +1278,16 @@ const AirQuality = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredSensorData.length === 0 ? (
+                          {filteredTableData.length === 0 ? (
                             <tr>
                               <td colSpan={4} className="text-center">
                                 No data found for selected filter.
                               </td>
                             </tr>
                           ) : (
-                            filteredSensorData.map((item, idx) => (
+                            filteredTableData.map((item, idx) => (
                               <tr key={item.id || `${item.sensor_key}_${item.created_at}_${idx}`}>
-                                <td>{idx + 1}</td>
+                                <td>{(currentPage - 1) * PAGE_SIZE + idx + 1}</td>
                                 <td>{item.sensor_key}</td>
                                 <td>{item.sensor_value}</td>
                                 <td>{item.created_at}</td>
@@ -918,6 +1296,14 @@ const AirQuality = () => {
                           )}
                         </tbody>
                       </Table>
+                      {renderPagination()}
+                      <div className="text-muted" style={{ fontSize: 13, textAlign: "right" }}>
+                        Showing {filteredTableData.length > 0 ? (currentPage - 1) * PAGE_SIZE + 1 : 0}
+                        {" - "}
+                        {Math.min(currentPage * PAGE_SIZE, tableTotal)}
+                        {" of "}
+                        {tableTotal} entries
+                      </div>
                     </div>
                   </Card.Body>
                 </Card>
@@ -926,7 +1312,6 @@ const AirQuality = () => {
           </Row>
         </>
       )}
-      {/* Responsive tweaks */}
       <style>{`
         @media (max-width: 600px) {
           .recharts-responsive-container {

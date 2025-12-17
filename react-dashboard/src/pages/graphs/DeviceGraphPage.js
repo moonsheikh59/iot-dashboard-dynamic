@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
+import API_BASE_URL from "../../apiConfig";
 import {
   LineChart,
   Line,
@@ -36,7 +37,7 @@ const DeviceGraphPage = () => {
   const fetchSensorData = async () => {
     try {
       const token = localStorage.getItem("token");
-      const response = await axios.get(`http://127.0.0.1:8000/api/sensor-data/${deviceId}`, {
+      const response = await axios.get(`${API_BASE_URL}/sensor-data/${deviceId}`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },

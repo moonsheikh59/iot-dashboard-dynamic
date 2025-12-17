@@ -11,12 +11,15 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('sensor_data', function (Blueprint $table) {
+       Schema::create('sensor_data', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('device_id')->constrained()->onDelete('cascade');
-            $table->string('sensor_key');
-            $table->string('sensor_value');
+            $table->unsignedBigInteger('device_sensor_id'); // FK to device_sensors.id
+            $table->json('value'); // store sensor reading (JSON for flexibility)
+            $table->timestamp('timestamp')->index(); // indexed for fast queries
             $table->timestamps();
+
+            // Foreign key
+            $table->foreign('device_sensor_id')->references('id')->on('device_sensors')->onDelete('cascade');
         });
     }
 

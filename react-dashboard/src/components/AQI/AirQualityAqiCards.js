@@ -1,53 +1,24 @@
-import React, { useState, useMemo } from "react";
-import { Card, Row, Col, Button, Modal, Table, Form } from "react-bootstrap";
+import React, { useState, useMemo, useEffect } from "react";
+import { Card, Row, Col, Button, Modal, Table, Form, Spinner } from "react-bootstrap";
 import { FaSmog, FaExclamationTriangle, FaCloud, FaWind, FaBiohazard, FaFileExcel, FaFilePdf, FaTachometerAlt, FaFilter } from "react-icons/fa";
 import { MdGrain } from "react-icons/md";
+import API_BASE_URL from "../../apiConfig";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
+import axios from "axios"; // <-- Import axios
 
 // AQI Meta for all 6 sensors
 const AQI_SENSORS = [
-  {
-    key: "AQI_PM10",
-    label: "PM10",
-    icon: <MdGrain color="#82ca9d" size={32} />,
-    color: "#82ca9d",
-  },
-  {
-    key: "AQI_PM2.5",
-    label: "PM2.5",
-    icon: <MdGrain color="#8884d8" size={32} />,
-    color: "#8884d8",
-  },
-  {
-    key: "Sensor4_AQI_SO2",
-    label: "SO₂",
-    icon: <FaExclamationTriangle color="#ff9933" size={32} />,
-    color: "#ff9933",
-  },
-  {
-    key: "Sensor3_AQI_CO",
-    label: "CO",
-    icon: <FaCloud color="#00bcd4" size={32} />,
-    color: "#00bcd4",
-  },
-  {
-    key: "Sensor2_AQI_NO2",
-    label: "NO₂",
-    icon: <FaWind color="#2d3a8c" size={32} />,
-    color: "#2d3a8c",
-  },
-  {
-    key: "Sensor1_AQI_O3",
-    label: "O₃",
-    icon: <FaBiohazard color="#7e0023" size={32} />,
-    color: "#7e0023",
-  },
+  { key: "AQI_PM10", label: "PM10", icon: <MdGrain color="#82ca9d" size={32} />, color: "#82ca9d" },
+  { key: "AQI_PM2.5", label: "PM2.5", icon: <MdGrain color="#8884d8" size={32} />, color: "#8884d8" },
+  { key: "Sensor4_AQI_SO2", label: "SO₂", icon: <FaExclamationTriangle color="#ff9933" size={32} />, color: "#ff9933" },
+  { key: "Sensor3_AQI_CO", label: "CO", icon: <FaCloud color="#00bcd4" size={32} />, color: "#00bcd4" },
+  { key: "Sensor2_AQI_NO2", label: "NO₂", icon: <FaWind color="#2d3a8c" size={32} />, color: "#2d3a8c" },
+  { key: "Sensor1_AQI_O3", label: "O₃", icon: <FaBiohazard color="#7e0023" size={32} />, color: "#7e0023" },
 ];
 
-// Helper functions
 const getAQIColor = (aqi) => {
   if (aqi <= 50) return "#009966";
   if (aqi <= 100) return "#ffde33";
@@ -56,7 +27,6 @@ const getAQIColor = (aqi) => {
   if (aqi <= 300) return "#660099";
   return "#7e0023";
 };
-
 const getAQILabel = (aqi) => {
   if (aqi <= 50) return "Good";
   if (aqi <= 100) return "Moderate";
@@ -65,8 +35,6 @@ const getAQILabel = (aqi) => {
   if (aqi <= 300) return "Very Unhealthy";
   return "Hazardous";
 };
-
-// Gauge Component
 const AQIGauge = ({ value, color }) => {
   const strokeColor = getAQIColor(value);
   const percent = (value / 500) * 180;
@@ -76,27 +44,8 @@ const AQIGauge = ({ value, color }) => {
   return (
     <div className="text-center" style={{ minHeight: 100 }}>
       <svg width="120" height="80">
-        <circle
-          cx="60"
-          cy="60"
-          r={radius}
-          stroke="#eee"
-          strokeWidth="14"
-          fill="none"
-          strokeDasharray={`${circumference}`}
-          strokeDashoffset="0"
-        />
-        <circle
-          cx="60"
-          cy="60"
-          r={radius}
-          stroke={strokeColor}
-          strokeWidth="14"
-          fill="none"
-          strokeDasharray={`${circumference}`}
-          strokeDashoffset={offset}
-          transform="rotate(-90 60 60)"
-        />
+        <circle cx="60" cy="60" r={radius} stroke="#eee" strokeWidth="14" fill="none" strokeDasharray={`${circumference}`} strokeDashoffset="0"/>
+        <circle cx="60" cy="60" r={radius} stroke={strokeColor} strokeWidth="14" fill="none" strokeDasharray={`${circumference}`} strokeDashoffset={offset} transform="rotate(-90 60 60)"/>
         <text x="60" y="60" textAnchor="middle" dy="8" fontSize="22" fontWeight="bold" fill={strokeColor}>
           {isNaN(value) ? '--' : value}
         </text>
@@ -104,14 +53,12 @@ const AQIGauge = ({ value, color }) => {
     </div>
   );
 };
-
 const filterPeriods = [
   { label: "Last 12 Hours", value: "12h" },
   { label: "Last 24 Hours", value: "24h" },
   { label: "Last 7 Days", value: "7d" },
   { label: "All", value: "all" },
 ];
-
 function filterSensorData(sensorHistory, period) {
   if (period === "all") return sensorHistory;
   const now = new Date();
@@ -119,47 +66,52 @@ function filterSensorData(sensorHistory, period) {
   if (period === "12h") from = new Date(now.getTime() - 12 * 60 * 60 * 1000);
   else if (period === "24h") from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   else if (period === "7d") from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  return sensorHistory.filter(item => new Date(item.created_at) >= from && new Date(item.created_at) <= now);
+  return sensorHistory.filter(item => new Date(item.time) >= from && new Date(item.time) <= now);
 }
 
-// Main AQI Cards Section
-const AirQualityAqiCards = ({ sensorData }) => {
+// ---- MODIFIED COMPONENT ----
+const AirQualityAqiCards = ({ sensorData, selectedDeviceId }) => {
   const [modalSensorKey, setModalSensorKey] = useState(null);
   const [modalFilterPeriod, setModalFilterPeriod] = useState("24h");
+  const [pollutantHistory, setPollutantHistory] = useState([]); // fetched data from API
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
 
-  // Latest values for each AQI key
+  // Latest values for each AQI key (still use prop for main cards)
   const latestValues = useMemo(() => {
     const result = {};
     AQI_SENSORS.forEach(({ key }) => {
-      // Find the latest entry for each AQI
       const found = sensorData
-        .filter(item => item.sensor_key === key)
-        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
-      result[key] = found ? parseFloat(found.sensor_value) : null;
+        .filter(item => item.key === key)
+        .sort((a, b) => new Date(b.time) - new Date(a.time))[0];
+      result[key] = found ? parseFloat(found.value) : 0;
     });
     return result;
   }, [sensorData]);
 
-  // For detail modal: filter data for this AQI key
-  const getSensorHistory = (key) => {
-    return sensorData
-      .filter((item) => item.sensor_key === key)
-      .map((item) => ({
-        value: parseFloat(item.sensor_value),
-        created_at: item.created_at,
-      }))
-      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-  };
+  // ---- 1. Fetch pollutant history when modal opens ----
+  useEffect(() => {
+    if (modalSensorKey && selectedDeviceId) {
+      setIsLoadingHistory(true);
+      axios
+       .get(`${API_BASE_URL}/aqi-history/${selectedDeviceId}/${modalSensorKey}`)
+        .then((res) => {
+          setPollutantHistory(res.data);
+        })
+        .catch(() => {
+          setPollutantHistory([]);
+        })
+        .finally(() => setIsLoadingHistory(false));
+    }
+  }, [modalSensorKey, selectedDeviceId]);
 
-  // Export functions for Excel & PDF
-  const exportToExcel = (key, filteredData) => {
+  // ---- 2. Use API data for modal chart/table ----
+  const filteredData = useMemo(() => filterSensorData(pollutantHistory, modalFilterPeriod), [pollutantHistory, modalFilterPeriod]);
+
+  // Export functions, unchanged except now use filteredData
+  const exportToExcel = (key, data) => {
     const wsData = [
       ["#", "Value", "Date/Time"],
-      ...filteredData.map((item, idx) => [
-        idx + 1,
-        item.value,
-        item.created_at,
-      ]),
+      ...data.map((item, idx) => [idx + 1, item.value, item.time]),
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
@@ -184,18 +136,14 @@ const AirQualityAqiCards = ({ sensorData }) => {
     }
   };
 
-  const exportToPDF = (key, filteredData) => {
+  const exportToPDF = (key, data) => {
     const doc = new jsPDF();
     const label = AQI_SENSORS.find(s => s.key === key)?.label || key;
     doc.text(`${label} AQI Data`, 14, 16);
     doc.autoTable({
       startY: 20,
       head: [["#", "Value", "Date/Time"]],
-      body: filteredData.map((item, idx) => [
-        idx + 1,
-        item.value,
-        item.created_at,
-      ]),
+      body: data.map((item, idx) => [idx + 1, item.value, item.time]),
       theme: "grid",
       styles: { fontSize: 9 },
       headStyles: { fillColor: [45, 58, 140] },
@@ -203,12 +151,16 @@ const AirQualityAqiCards = ({ sensorData }) => {
     doc.save(`${label}_AQI_Data.pdf`);
   };
 
-  // Modal content with filter and export
+  // Modal content now uses API data!
   const ModalContent = () => {
     if (!modalSensorKey) return null;
     const label = AQI_SENSORS.find(s => s.key === modalSensorKey)?.label || modalSensorKey;
-    const allHistory = getSensorHistory(modalSensorKey);
-    const filteredData = filterSensorData(allHistory, modalFilterPeriod);
+
+    if (isLoadingHistory) {
+      return <div className="d-flex justify-content-center align-items-center" style={{ minHeight: 180 }}>
+        <Spinner animation="border" variant="primary" />
+      </div>;
+    }
 
     return (
       <>
@@ -250,7 +202,7 @@ const AirQualityAqiCards = ({ sensorData }) => {
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={filteredData}>
               <CartesianGrid stroke="#e0e7ff" strokeDasharray="4 4" />
-              <XAxis dataKey="created_at" tickFormatter={v => v && v.split("T")[0]} />
+              <XAxis dataKey="time" tickFormatter={v => v && v.split("T")[0]} />
               <YAxis />
               <Tooltip />
               <Line
@@ -279,10 +231,10 @@ const AirQualityAqiCards = ({ sensorData }) => {
                 <tr><td colSpan={3} className="text-center text-muted">No data for selected filter.</td></tr>
               ) : (
                 filteredData.map((row, idx) => (
-                  <tr key={row.created_at + idx}>
+                  <tr key={row.time + idx}>
                     <td>{idx + 1}</td>
                     <td>{row.value}</td>
-                    <td>{row.created_at}</td>
+                    <td>{row.time}</td>
                   </tr>
                 ))
               )}
@@ -295,15 +247,8 @@ const AirQualityAqiCards = ({ sensorData }) => {
 
   return (
     <>
-      {/* Section Title */}
       <div className="mb-3">
-        <h3 style={{
-          fontWeight: 700,
-          color: "#2d3a8c",
-          letterSpacing: "0.5px",
-          textAlign: "center",
-          marginBottom: "1.5rem"
-        }}>
+        <h3 style={{ fontWeight: 700, color: "#2d3a8c", letterSpacing: "0.5px", textAlign: "center", marginBottom: "1.5rem" }}>
           Air Quality Breakdown by Pollutant
         </h3>
       </div>
@@ -351,8 +296,6 @@ const AirQualityAqiCards = ({ sensorData }) => {
           </Col>
         ))}
       </Row>
-
-      {/* --- Details Modal --- */}
       <Modal
         show={!!modalSensorKey}
         onHide={() => setModalSensorKey(null)}
@@ -372,7 +315,6 @@ const AirQualityAqiCards = ({ sensorData }) => {
           </div>
         </Modal.Body>
       </Modal>
-      {/* Responsive tweaks */}
       <style>{`
         @media (max-width: 600px) {
           .modal-lg {
